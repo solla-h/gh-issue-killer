@@ -281,6 +281,17 @@ Other rules:
   `reviewing`, success moves it to `reviewed`, a failed run to `reviewfailed`,
   a security stop to `reviewflagged`, and the dashboard keeps the PR title and
   link from `SetPRMeta`.
+- **Requested review** (`enqueueRequestedReview`) is the third trigger:
+  GitHub's “Request a review” with the bot as the reviewer delivers
+  `pull_request` / `review_requested`, and `dispatchPullRequest` honors it when
+  the requested reviewer is the agent and the sender is an approver. Unlike an
+  automatic review it ignores `autoReview` and `ReviewedSHA`, because the head
+  may be unchanged since the last pass and the requester asked again; drafts,
+  closed PRs and the bot's own PRs are still skipped. The poll fallback also
+  treats a pending `requested_reviewers` entry as a request, but only once: a
+  review submission clears the request on GitHub, while a failed review leaves
+  it pending and the stored `reviewfailed` phase keeps the poller from retrying
+  the same head forever.
 - **Security scan** runs before the review agent, on the checked-out diff
   (`scanPullRequest` → `scanDiff`). Any hit skips the agent and its tests, so
   a malicious PR never executes; a clean PR keeps the normal review and still
@@ -972,7 +983,7 @@ keeps tests quiet. Notable coverage:
 | `git_test.go` | push to a differently named remote ref, git environment follows token rotation, git-first 401 rotates and retries once (including the initial clone), non-auth failures do not, worktree branch sync fast-forwards or reports divergence |
 | `conflict_test.go` | conflict detection, merge-API error classification, `conflictedFiles` on a real repo |
 | `cirepair_test.go` | worktree-ahead detection used to publish a stranded repair commit, including fetch and merge-base failures instead of “not ahead” |
-| `review_test.go` | review command parsing, `review.json` loading, inline filtering, fallback body, review API payload, the auto-review gate (draft/self/same head/opted-out repo), the `pull_request` webhook delivery |
+| `review_test.go` | review command parsing, `review.json` loading, inline filtering, fallback body, review API payload, the auto-review gate (draft/self/same head/opted-out repo), the requested-review bypass of that gate, the `pull_request` and `review_requested` webhook deliveries |
 | `security_test.go` | the deterministic diff scan (credential/state reads, `curl \| sh`, install hooks, workflow permissions, prompt files, deleted `AGENTS.md`), no false positive on a routine refactor or documentation/prose, model/scan severity merge, the static review, the banner in the review body, and the refusal of a flagged PR in `enqueueReviewFix`, `mergeReviewedPR` and `doMergePR` |
 | `modifypr_test.go` | which PR heads can be pushed (same repo, fork with allow-edits-by-maintainers) |
 | `comment_edit_test.go` | edited comments are reprocessed, plain repeats stay deduped |
@@ -980,7 +991,7 @@ keeps tests quiet. Notable coverage:
 | `messages_test.go` | scaffolding catalogs, `app.text` resolution, language detection |
 | `reactions_test.go` | polled 👍 on the review prompt (approver only, consumed once) |
 | `reaction_ack_test.go` | 👀 acknowledgment, status comment id remembered, 👍 on it retries |
-| `poll_scan_test.go` | periodic scans start from tracked issues and cost no request when nothing is pending; the poll auto-review fallback enqueues once per head and is skipped when the repo opts out |
+| `poll_scan_test.go` | periodic scans start from tracked issues and cost no request when nothing is pending; the poll auto-review fallback enqueues once per head, honors a pending review request once, and is skipped when the repo opts out |
 | `blocked_ci_test.go` | green-check detection, auto-resume of CI-blocked tasks and interrupted merges, guard exits staying retryable, the per-PR resume bound, a closed issue/closed PR ending the task with cleanup, and the merge-job flag rule, other reasons untouched |
 | `router_ci_test.go` | the CI queue does not block work; cancel stops CI jobs; the settle job owns the lifecycle label |
 | `gh_test.go` | label transitions and GitHub helpers |

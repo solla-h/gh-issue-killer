@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -298,6 +299,88 @@ func TestEnqueueAutoReview(t *testing.T) {
 	}
 	if reviewJobRunning(router.Snapshot()) {
 		t.Fatal("an opted-out repo must not enqueue")
+	}
+}
+
+// A GitHub "Request a review" is an explicit ask: it reviews even when the
+// head was already reviewed or the repository opted out of automatic reviews.
+func TestEnqueueRequestedReview(t *testing.T) {
+	var prCalls int32
+	gh, _ := newFakeAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/repos/acme/app/pulls/5" {
+			// The queued job re-reads the PR; a closed answer stops it before
+			// doReviewPR and its git worktree.
+			atomic.AddInt32(&prCalls, 1)
+			_ = json.NewEncoder(w).Encode(PullRequest{Number: 5, State: "closed"})
+			return
+		}
+		_, _ = w.Write([]byte("{}"))
+	})
+	router, app, store := autoReviewRouter(t, gh)
+	ctx := context.Background()
+	store.SetReviewedSHA("acme/app", 5, "abc123")
+	store.SetReviewPhase("acme/app", 5, "reviewed")
+
+	app.Repo.AutoReview = false
+	router.enqueueRequestedReview(ctx, app, autoReviewPR(5, "abc123", false, "human"))
+	router.waitInactive(ctx, "acme/app#5#review", 5*time.Second)
+	if got := atomic.LoadInt32(&prCalls); got != 1 {
+		t.Fatalf("requested review made %d PR requests, want 1", got)
+	}
+
+	// Drafts, the bot's own PRs and closed PRs stay out even when requested.
+	router.enqueueRequestedReview(ctx, app, autoReviewPR(5, "def456", true, "human"))
+	router.enqueueRequestedReview(ctx, app, autoReviewPR(5, "def456", false, "bot"))
+	router.enqueueRequestedReview(ctx, app, PullRequest{Number: 5, State: "closed"})
+	if reviewJobRunning(router.Snapshot()) {
+		t.Fatal("draft, self-authored and closed PRs must not enqueue")
+	}
+}
+
+// Requesting the bot as a reviewer through GitHub must reach the review job,
+// but only when the bot is the reviewer and an approver asked.
+func TestDispatchSmeeReviewRequested(t *testing.T) {
+	var prCalls int32
+	gh, _ := newFakeAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/repos/acme/app/pulls/5" {
+			// Odd fetches are the event's own read and see the open PR; even
+			// fetches are the queued job's re-read and see a draft, which stops
+			// the job before doReviewPR.
+			if atomic.AddInt32(&prCalls, 1)%2 == 1 {
+				_ = json.NewEncoder(w).Encode(autoReviewPR(5, "abc123", false, "human"))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(autoReviewPR(5, "abc123", true, "human"))
+			return
+		}
+		_, _ = w.Write([]byte("{}"))
+	})
+	router, app, store := autoReviewRouter(t, gh)
+	app.Repo.Approvers = []string{"owner"}
+	store.SetReviewedSHA("acme/app", 5, "abc123")
+	store.SetReviewPhase("acme/app", 5, "reviewed")
+	log := NewSilentLogger()
+	ctx := context.Background()
+	request := func(reviewer, sender string) smeeEnvelope {
+		return smeeEnvelope{Event: "pull_request", Body: json.RawMessage(fmt.Sprintf(
+			`{"action":"review_requested","number":5,"requested_reviewer":{"login":%q},"sender":{"login":%q}}`,
+			reviewer, sender))}
+	}
+
+	// A request aimed at another reviewer, and a request from a non-approver,
+	// do not touch the API at all.
+	dispatchSmee(ctx, app, router, request("someone-else", "owner"), log)
+	dispatchSmee(ctx, app, router, request("bot", "stranger"), log)
+	if got := atomic.LoadInt32(&prCalls); got != 0 {
+		t.Fatalf("ignored review requests made %d PR requests, want 0", got)
+	}
+
+	// The bot asked by an approver reviews the current head even though that
+	// head was already reviewed.
+	dispatchSmee(ctx, app, router, request("bot", "owner"), log)
+	router.waitInactive(ctx, "acme/app#5#review", 5*time.Second)
+	if got := atomic.LoadInt32(&prCalls); got != 2 {
+		t.Fatalf("PR requests = %d, want 2 (event fetch + job fetch)", got)
 	}
 }
 

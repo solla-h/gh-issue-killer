@@ -129,6 +129,7 @@ type PullRequest struct {
 	MergeableState      string `json:"mergeable_state"`
 	MaintainerCanModify bool   `json:"maintainer_can_modify"`
 	User                User   `json:"user"`
+	RequestedReviewers  []User `json:"requested_reviewers"`
 	Head                struct {
 		Ref  string `json:"ref"`
 		SHA  string `json:"sha"`
@@ -143,6 +144,18 @@ type PullRequest struct {
 			FullName string `json:"full_name"`
 		} `json:"repo"`
 	} `json:"base"`
+}
+
+// ReviewRequestedBy reports whether the pull request currently asks the given
+// login for a review. GitHub clears the request once that user submits a
+// review, so a pending request is a one-shot trigger rather than a sticky flag.
+func (pr PullRequest) ReviewRequestedBy(login string) bool {
+	for _, user := range pr.RequestedReviewers {
+		if strings.EqualFold(user.Login, login) {
+			return true
+		}
+	}
+	return false
 }
 
 type CheckRun struct {

@@ -147,6 +147,62 @@ func TestPollOnceAutoReviewFallback(t *testing.T) {
 	}
 }
 
+// A pending review request makes the poll fallback review an already reviewed
+// head once; a failed review must not make the poller retry it forever.
+func TestPollOnceHonorsAPendingReviewRequest(t *testing.T) {
+	var prCalls int32
+	gh, _ := newFakeAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/app/issues":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"number": 5, "state": "open", "pull_request": map[string]any{}},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/app/pulls/5":
+			// Odd fetches are the poller's read and carry the pending request;
+			// even fetches are the queued job's re-read and see a draft.
+			if atomic.AddInt32(&prCalls, 1)%2 == 1 {
+				pr := autoReviewPR(5, "abc123", false, "human")
+				pr.RequestedReviewers = []User{{Login: "bot"}}
+				_ = json.NewEncoder(w).Encode(pr)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(autoReviewPR(5, "abc123", true, "human"))
+		default:
+			_, _ = w.Write([]byte("{}"))
+		}
+	})
+	store := newTestStore(t)
+	store.SetReviewedSHA("acme/app", 5, "abc123")
+	store.SetReviewPhase("acme/app", 5, "reviewed")
+	app := &AppContext{
+		Repo:       RepoConfig{FullName: "acme/app", Name: "app", AutoReview: true, Approvers: []string{"owner"}},
+		GH:         gh,
+		Store:      store,
+		Log:        NewSilentLogger(),
+		AgentLogin: "bot",
+	}
+	router := NewRouter(&Config{PlanParallel: 1, ImplementParallel: 1},
+		map[string]*AppContext{"acme/app": app}, "bot", store, NewSilentLogger())
+	ctx := context.Background()
+
+	router.PollOnce(ctx, "acme/app")
+	router.waitInactive(ctx, "acme/app#5#review", 5*time.Second)
+	if got := atomic.LoadInt32(&prCalls); got != 2 {
+		t.Fatalf("PR requests = %d, want 2 (poll fetch + job fetch)", got)
+	}
+
+	// GitHub keeps the request until a review is submitted, so a failed review
+	// leaves it pending. The poller must not retry that head forever.
+	store.SetReviewPhase("acme/app", 5, "reviewfailed")
+	router.PollOnce(ctx, "acme/app")
+	if reviewJobRunning(router.Snapshot()) {
+		t.Fatal("a failed requested review must not be retried by the poller")
+	}
+	if got := atomic.LoadInt32(&prCalls); got != 3 {
+		t.Fatalf("PR requests = %d, want 3 (second poll fetch only)", got)
+	}
+}
+
 func TestPollOnceAutoReviewDisabled(t *testing.T) {
 	var prCalls int32
 	gh, _ := pollAPI(t, &prCalls)

@@ -151,6 +151,9 @@ type smeePayload struct {
 			Login string `json:"login"`
 		} `json:"user"`
 	} `json:"review"`
+	RequestedReviewer struct {
+		Login string `json:"login"`
+	} `json:"requested_reviewer"`
 	Reaction struct {
 		Content string `json:"content"`
 		User    struct {
@@ -291,12 +294,27 @@ func dispatchPullRequest(ctx context.Context, app *AppContext, router *Router, p
 	}
 	switch payload.Action {
 	case "opened", "reopened", "synchronize", "ready_for_review":
+	case "review_requested":
+		// An explicit review request is a command from a maintainer: only the
+		// bot's own request counts, and only from an approver. Other reviewers
+		// being asked, or a drive-by request, must not start an agent run.
+		if !strings.EqualFold(payload.RequestedReviewer.Login, app.AgentLogin) {
+			return
+		}
+		if !isApproverLogin(payload.Sender.Login, app.Repo.Approvers) {
+			log.Debug("smee: review request on %s#%d from non-approver @%s ignored", app.Repo.FullName, payload.Number, payload.Sender.Login)
+			return
+		}
 	default:
 		return
 	}
 	pr, err := app.GH.GetPR(ctx, app.Repo.FullName, payload.Number)
 	if err != nil {
 		log.Warn("smee: fetch PR %d: %v", payload.Number, err)
+		return
+	}
+	if payload.Action == "review_requested" {
+		router.enqueueRequestedReview(ctx, app, pr)
 		return
 	}
 	router.enqueueAutoReview(ctx, app, pr)

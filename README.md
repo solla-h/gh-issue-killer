@@ -215,7 +215,9 @@ Open an issue that mentions the bot (or assign it to the bot). Then:
 
 A new pull request in a watched repo is reviewed **automatically** (on by
 default): every new head gets the same review with inline findings, while
-drafts and the bot's own PRs are left alone.
+drafts and the bot's own PRs are left alone. Requesting the bot as a reviewer
+with GitHub's “Request a review” (by an approver) runs the same review on the
+current head, even one that was already reviewed.
 When the review findings are accepted with 👍, the bot fixes the PR, reruns the
 checks and merges it in one go; the PR carries `agent:awaiting-approval` while
 it waits for that 👍 and `agent:working` while it runs, so the labels show the

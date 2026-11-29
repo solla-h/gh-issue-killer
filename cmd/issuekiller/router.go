@@ -721,18 +721,41 @@ func (r *Router) enqueueReviewFix(ctx context.Context, app *AppContext, fullName
 // a new push changes the SHA and reviews again, and a manual `@bot review`
 // always goes through.
 func (r *Router) enqueueAutoReview(ctx context.Context, app *AppContext, pr PullRequest) {
+	r.enqueueReview(ctx, app, pr, false)
+}
+
+// enqueueRequestedReview serves a maintainer's explicit "Request a review" on
+// GitHub. It bypasses the autoReview opt-out and the reviewed-head dedup: the
+// head may be unchanged since the last pass, and the requester asked for
+// another one anyway.
+func (r *Router) enqueueRequestedReview(ctx context.Context, app *AppContext, pr PullRequest) {
+	r.enqueueReview(ctx, app, pr, true)
+}
+
+func (r *Router) enqueueReview(ctx context.Context, app *AppContext, pr PullRequest, explicit bool) {
 	if r.store == nil {
 		return
 	}
-	if !app.Repo.AutoReview || pr.State != "open" || pr.Draft {
+	// A closed PR has nothing to review, and a draft is still being written.
+	// Both stay skipped even for an explicit request.
+	if pr.State != "open" || pr.Draft {
+		return
+	}
+	if !explicit && !app.Repo.AutoReview {
 		return
 	}
 	if strings.EqualFold(pr.User.Login, r.agentLogin) {
 		return
 	}
 	st := r.store.Issue(app.Repo.FullName, pr.Number)
-	if st.ReviewedSHA == pr.Head.SHA {
-		return
+	if !explicit && st.ReviewedSHA == pr.Head.SHA {
+		// The poll fallback also honors a pending review request, but only once:
+		// GitHub clears the request when the review is submitted, and a failed
+		// review stays recorded so the poller cannot retry it forever. A new
+		// push, a fresh request or `@bot review` still retries.
+		if !pr.ReviewRequestedBy(r.agentLogin) || st.ReviewPhase == "reviewfailed" {
+			return
+		}
 	}
 	// Record the head before the job runs: a failure on this SHA must not be
 	// retried on every poll, and a second delivery of the same event is a

@@ -174,7 +174,9 @@ go build -o bin/issuekiller ./cmd/issuekiller
 | bot 那条「出错了 / 被阻塞」评论上的 👍 | 重试被阻塞的任务（等同 `@agent continue`） |
 
 被 watch 的仓库收到新 PR 会**自动 review**（默认开启）：每个新 head 都会收到
-同样的 review（总结 + 行内意见），draft 和 bot 自己提的 PR 除外；
+同样的 review（总结 + 行内意见），draft 和 bot 自己提的 PR 除外；维护者用 GitHub
+的「Request a review」把 bot 选成 reviewer，也会对当前 head 重跑一次 review，
+即使这个 head 之前已经 review 过。
 点了 👍 表示接受意见之后，bot 会改代码、跑检查，通过后直接合并，不需要再操作
 （合并前关掉 PR 可以取消）；PR 上会带 `agent:awaiting-approval`（等 👍）和
 `agent:working`（处理中）标签。只想手动 review
