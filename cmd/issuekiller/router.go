@@ -320,7 +320,13 @@ func (r *Router) ciSettler(fullName string, app *AppContext) func(number int) {
 			if err != nil || pr.State != "open" {
 				return
 			}
+			// The gate can wait for minutes of check runs and run repair agents,
+			// so the board must show working instead of the awaiting-approval the
+			// stage that opened the PR left behind. Both settleCIGate's blocked
+			// paths and the success path park the issue back on the approver.
+			app.GH.SetAgentState(jobCtx, fullName, number, workingLabel)
 			if ready, rounds := settleCIGate(jobCtx, app, issue, pr); ready {
+				app.GH.SetAgentState(jobCtx, fullName, number, awaitingLabel)
 				postMergePrompt(jobCtx, app, number, rounds)
 			}
 		})

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -42,6 +43,9 @@ func newFakeAPI(t *testing.T, handler http.HandlerFunc) (*GH, *callLog) {
 	calls := &callLog{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
+		// Restore the body for the handler: tests decode request payloads, and
+		// reading it here must not turn every payload into EOF.
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		calls.add(apiCall{method: r.Method, path: r.URL.Path, body: string(body)})
 		if handler != nil {
 			handler(w, r)

@@ -216,7 +216,7 @@ for the approver.
 
 Lifecycle labels (`gh.go`) are two mutually exclusive states:
 `agent:awaiting-approval` when the flow waits for the user, `agent:working`
-while an agent runs. `agent:security-risk` is separate: it is added when a
+while an agent or a CI settle/merge job runs. `agent:security-risk` is separate: it is added when a
 review marks the PR malicious, survives lifecycle changes and is only removed
 by a clean re-review or a human. `SetAgentState` is idempotent: it reads the
 issue's labels and only deletes the stale lifecycle label and adds the wanted
@@ -491,7 +491,12 @@ when it waits for the approver; `doReviewPR` parks a freshly reviewed PR on
 workflows it returns immediately; otherwise it waits briefly for the new check
 runs, posts a “正在等待 CI” comment while they are pending, runs the gate with
 repairs (§9), and then either posts the merge prompt or parks the issue as
-`blocked`.
+`blocked`. The job owns the lifecycle label while it runs: it switches the issue
+to `agent:working` when it starts and back to `agent:awaiting-approval` only
+after the merge prompt is posted (or the gate gives up), so a long CI wait or a
+repair round never looks like a pending 👍. The stage that opened the PR does
+the same: with workflows it leaves `agent:working` for this job, without them it
+sets `agent:awaiting-approval` because the merge prompt is in that comment.
 
 **Merge** (`doMerge`) — a loop that keeps the branch landable:
 
@@ -977,7 +982,7 @@ keeps tests quiet. Notable coverage:
 | `reaction_ack_test.go` | 👀 acknowledgment, status comment id remembered, 👍 on it retries |
 | `poll_scan_test.go` | periodic scans start from tracked issues and cost no request when nothing is pending; the poll auto-review fallback enqueues once per head and is skipped when the repo opts out |
 | `blocked_ci_test.go` | green-check detection, auto-resume of CI-blocked tasks and interrupted merges, guard exits staying retryable, the per-PR resume bound, a closed issue/closed PR ending the task with cleanup, and the merge-job flag rule, other reasons untouched |
-| `router_ci_test.go` | the CI queue does not block work; cancel stops CI jobs |
+| `router_ci_test.go` | the CI queue does not block work; cancel stops CI jobs; the settle job owns the lifecycle label |
 | `gh_test.go` | label transitions and GitHub helpers |
 | `release_test.go` | version tag parsing, bump rules, commit classification, due check (calendar days and configured time), slot wake-up time (vs. the hourly cap), time parsing/defaults, release request body, disabled/not-due/no-commit skips |
 | `main_test.go` | proxy/env parsing, repo normalization (names, objects, object arrays), mentions and commands, quote stripping, question heuristic, closable phases, state-dir adoption of `~/.gh-issue-killer`, legacy env fallbacks, the `autoReview` default and opt-out |

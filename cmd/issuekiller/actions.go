@@ -657,6 +657,7 @@ func doRevise(ctx context.Context, app *AppContext, trigger Trigger, issue Issue
 	if manifest.UIChanged != nil && *manifest.UIChanged {
 		shots = collectScreenshots(ctx, app, number, runDir, manifest)
 	}
+	ciEnabled := app.GH.HasWorkflows(ctx, app.Repo.FullName)
 	app.Store.UpdateIssue(app.Repo.FullName, number, func(state *IssueState) {
 		state.Phase = "pr_open"
 		state.Checks = checkResults
@@ -664,7 +665,7 @@ func doRevise(ctx context.Context, app *AppContext, trigger Trigger, issue Issue
 			state.Screenshots = shots
 		}
 	})
-	app.GH.SetAgentState(ctx, app.Repo.FullName, number, awaitingLabel)
+	app.GH.SetAgentState(ctx, app.Repo.FullName, number, agentLabelForPRPush(app, ciEnabled))
 
 	body := []string{
 		fmt.Sprintf(app.text(number, "revise.title"), st.PRURL),
@@ -676,7 +677,6 @@ func doRevise(ctx context.Context, app *AppContext, trigger Trigger, issue Issue
 	if shotsMD := screenshotsMarkdown(shots); shotsMD != "" {
 		body = append(body, "", app.text(number, "common.screenshots"), "", shotsMD)
 	}
-	ciEnabled := app.GH.HasWorkflows(ctx, app.Repo.FullName)
 	if ciEnabled {
 		body = append(body, "", app.text(number, "common.ci_running"))
 	} else {
@@ -1657,6 +1657,7 @@ func doImplement(ctx context.Context, app *AppContext, trigger Trigger, issue Is
 		blockIssue(ctx, app, number, fmt.Errorf("create PR: %w", err))
 		return
 	}
+	ciEnabled := app.GH.HasWorkflows(ctx, app.Repo.FullName)
 
 	app.Store.UpdateIssue(app.Repo.FullName, number, func(state *IssueState) {
 		state.Phase = "pr_open"
@@ -1667,7 +1668,7 @@ func doImplement(ctx context.Context, app *AppContext, trigger Trigger, issue Is
 		state.Checks = checkResults
 		state.Screenshots = shots
 	})
-	app.GH.SetAgentState(ctx, app.Repo.FullName, number, awaitingLabel)
+	app.GH.SetAgentState(ctx, app.Repo.FullName, number, agentLabelForPRPush(app, ciEnabled))
 
 	commentParts := []string{fmt.Sprintf(app.text(number, "implement.done.title"), pr.HTMLURL), "", manifest.Summary, "", checksSummary(app.language(number), checkResults)}
 	if shotsMD != "" {
@@ -1676,7 +1677,6 @@ func doImplement(ctx context.Context, app *AppContext, trigger Trigger, issue Is
 	if uiNote != "" {
 		commentParts = append(commentParts, "", app.text(number, "common.ui_note"), "", uiNote)
 	}
-	ciEnabled := app.GH.HasWorkflows(ctx, app.Repo.FullName)
 	if ciEnabled {
 		commentParts = append(commentParts, "", app.text(number, "common.ci_running"))
 	} else {
@@ -1692,6 +1692,19 @@ func doImplement(ctx context.Context, app *AppContext, trigger Trigger, issue Is
 		app.Log.Info("queued CI settle for %s#%d", app.Repo.FullName, number)
 		app.EnqueueCI(number)
 	}
+}
+
+// agentLabelForPRPush picks the lifecycle label right after a push to an
+// issue's PR. With CI the settle job owns the label from here: it reports
+// working while checks run, or while repair rounds edit the branch, and asks
+// for the merge (awaiting-approval) only once the gate is green. Without CI the
+// merge prompt is posted right away, so the issue already waits for the
+// approver and a stale "working" would promise a job nobody queued.
+func agentLabelForPRPush(app *AppContext, ciEnabled bool) string {
+	if ciEnabled && app.EnqueueCI != nil {
+		return workingLabel
+	}
+	return awaitingLabel
 }
 
 const (
