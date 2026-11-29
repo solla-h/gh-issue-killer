@@ -765,7 +765,11 @@ func (r *Router) enqueueReview(ctx context.Context, app *AppContext, pr PullRequ
 	// row immediately, so a queued review is visible before the agent starts.
 	rememberPRMeta(app, pr)
 	r.store.SetReviewPhase(app.Repo.FullName, pr.Number, "reviewing")
-	r.log.Info("auto review queued for %s#%d (head %s)", app.Repo.FullName, pr.Number, shortSHA(pr.Head.SHA))
+	kind := "auto"
+	if explicit {
+		kind = "requested"
+	}
+	r.log.Info("%s review queued for %s#%d (head %s)", kind, app.Repo.FullName, pr.Number, shortSHA(pr.Head.SHA))
 	key := fmt.Sprintf("%s#%d#review", app.Repo.FullName, pr.Number)
 	r.enqueue(app.Repo.FullName, key, stagePlan, func(jobCtx context.Context) {
 		// Re-read the PR: the head may have moved since the event, and a PR

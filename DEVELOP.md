@@ -288,7 +288,8 @@ Other rules:
   automatic review it ignores `autoReview` and `ReviewedSHA`, because the head
   may be unchanged since the last pass and the requester asked again; drafts,
   closed PRs and the bot's own PRs are still skipped. The poll fallback also
-  treats a pending `requested_reviewers` entry as a request, but only once: a
+  treats a pending `requested_reviewers` entry as a request (on repos with
+  `autoReview` on, since the poller only fetches PRs there), but only once: a
   review submission clears the request on GitHub, while a failed review leaves
   it pending and the stored `reviewfailed` phase keeps the poller from retrying
   the same head forever.
