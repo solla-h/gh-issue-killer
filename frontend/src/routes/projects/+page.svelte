@@ -25,6 +25,7 @@
 	import Button from '#lib/components/ui/button.svelte';
 	import Input from '#lib/components/ui/input.svelte';
 	import Masthead from '#lib/components/masthead.svelte';
+	import ProjectSettingsDialog from '#lib/components/project-settings-dialog.svelte';
 	import SettingsPanel from '#lib/components/settings-panel.svelte';
 
 	// The list comes from the config and renders immediately; the role check
@@ -52,6 +53,7 @@
 	let addName = $state('');
 	let addError = $state('');
 	let removeTarget = $state<ProjectInfo | null>(null);
+	let configRepo = $state('');
 
 	let repos = $derived(payload?.repos ?? []);
 	let rows = $derived(repos.map((repo) => ({ repo, access: access[repo.name] })));
@@ -174,6 +176,14 @@
 	function openRemove(repo: ProjectInfo): void {
 		removeTarget = repo;
 		if (removeDialog) removeCleanup = showModalDialog(removeDialog);
+	}
+
+	function openConfig(repo: ProjectInfo): void {
+		configRepo = repo.name;
+	}
+
+	function closeConfig(): void {
+		configRepo = '';
 	}
 
 	async function submitAdd(event: SubmitEvent): Promise<void> {
@@ -372,7 +382,7 @@
 								<FolderGit class="size-4 flex-none text-muted-foreground" aria-hidden="true" />
 								<button
 									type="button"
-									class="inline-flex min-w-0 items-center gap-1.5 text-left underline-offset-4 hover:underline"
+									class="inline-flex min-w-0 cursor-pointer items-center gap-1.5 text-left underline-offset-4 hover:underline"
 									aria-label={t('projects.openRepo', { repo: repo.name })}
 									onclick={() => openExternal('https://github.com/' + repo.name)}
 									data-testid="project-open"
@@ -409,14 +419,15 @@
 								</span>
 							{/if}
 							<div class="ml-auto flex flex-none items-center gap-2">
-								<a
-									href={'/projects/config?repo=' + encodeURIComponent(repo.name)}
-									class="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-sm font-medium whitespace-nowrap transition-colors hover:bg-accent hover:text-accent-foreground"
+								<Button
+									variant="outline"
+									size="sm"
+									onclick={() => openConfig(repo)}
 									data-testid="project-settings"
 								>
 									<Settings2 class="size-3.5" aria-hidden="true" />
 									{t('projects.settings')}
-								</a>
+								</Button>
 								<Button
 									variant="destructive"
 									size="sm"
@@ -577,6 +588,10 @@
 
 {#if dashboard.settingsOpen}
 	<SettingsPanel />
+{/if}
+
+{#if configRepo}
+	<ProjectSettingsDialog repo={configRepo} onClose={closeConfig} onSaved={() => void load()} />
 {/if}
 
 <style>

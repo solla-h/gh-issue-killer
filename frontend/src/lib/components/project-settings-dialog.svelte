@@ -1,14 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { page } from '$app/state';
-	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ExternalLink from '@lucide/svelte/icons/external-link';
-	import FolderGit from '@lucide/svelte/icons/folder-git';
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 	import Save from '@lucide/svelte/icons/save';
 	import ShieldX from '@lucide/svelte/icons/shield-x';
+	import X from '@lucide/svelte/icons/x';
 	import { getConfig, getDetect, openExternal, putConfig } from '#lib/api.ts';
-	import { dashboard } from '#lib/dashboard.svelte.ts';
+	import { showModalDialog } from '#lib/dialog.ts';
 	import { t } from '#lib/i18n.svelte.ts';
 	import {
 		applyProjectDraft,
@@ -22,14 +20,12 @@
 	import { cn } from '#lib/utils.ts';
 	import Button from '#lib/components/ui/button.svelte';
 	import Input from '#lib/components/ui/input.svelte';
-	import Masthead from '#lib/components/masthead.svelte';
 	import Select from '#lib/components/ui/select.svelte';
-	import SettingsPanel from '#lib/components/settings-panel.svelte';
 
-	// One project's overrides, on their own page: the settings dialog keeps the
-	// global keys, and this form owns only the keys of the repo in `?repo=`.
-	// The repo name contains a slash, so a query parameter is simpler than a
-	// path segment and needs no route encoding of its own.
+	// One project's overrides, as a dialog over the projects list: the global
+	// settings dialog keeps the shared keys, and this form owns only the keys of
+	// the repo passed in. Mounted per open, so switching projects never reuses a
+	// stale draft.
 
 	const LANGUAGE_OPTIONS = [
 		{ value: '', label: 'settings.agentFollowGlobal' },
@@ -38,7 +34,11 @@
 		{ value: 'en', label: 'settings.languageEN' }
 	] as const;
 
-	let repo = $derived((page.url.searchParams.get('repo') ?? '').trim());
+	let {
+		repo,
+		onClose,
+		onSaved
+	}: { repo: string; onClose: () => void; onSaved?: () => void } = $props();
 
 	let configDoc = $state<Record<string, unknown>>({});
 	let configDefaults = $state<Record<string, unknown>>({});
@@ -51,6 +51,13 @@
 	let missing = $state(false);
 	let error = $state('');
 	let notice = $state('');
+
+	let dialog = $state<HTMLDialogElement | null>(null);
+
+	$effect(() => {
+		if (!dialog) return;
+		return showModalDialog(dialog);
+	});
 
 	let globalAgent = $derived(
 		String(configDoc.codingAgent ?? configDefaults.codingAgent ?? 'opencode')
@@ -77,9 +84,8 @@
 		return err instanceof Error ? err.message : String(err);
 	}
 
-	function toggleSettings(): void {
-		if (dashboard.settingsOpen) dashboard.closeSettings();
-		else dashboard.openSettings();
+	function close(): void {
+		dialog?.close();
 	}
 
 	function applyPayload(data: ConfigPayload): void {
@@ -150,6 +156,7 @@
 			await putConfig(doc);
 			if (await reloadAfterRestart()) {
 				notice = t('projects.configSaved');
+				onSaved?.();
 			} else {
 				error = t('projects.configLoadFailed', { msg: 'timeout' });
 			}
@@ -161,76 +168,88 @@
 		}
 	}
 
+	// The form renders after the config arrives, so the dialog's own focusing
+	// step has already run by then; move focus to the first field explicitly
+	// (and leave it on the repo link when the project is missing).
+	function focusFirstField(): void {
+		const field = dialog?.querySelector<HTMLElement>(
+			'#project-settings-form [data-testid="project-config-agent"]'
+		);
+		field?.focus();
+	}
+
 	onMount(() => {
-		const stopPolling = dashboard.start();
-		void load().then(detectModels);
-		return () => {
-			stopPolling();
-		};
+		void load().then(async () => {
+			await detectModels();
+			focusFirstField();
+		});
 	});
 </script>
 
-<div class="flex min-h-screen flex-col">
-	<Masthead onOpenSettings={toggleSettings} stats={false} />
-
-	<main class="page-shell w-full flex-1 px-4 py-6 sm:px-6" data-testid="project-config-page">
-		<a
-			href="/projects"
-			class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-			data-testid="project-config-back"
+<dialog
+	bind:this={dialog}
+	class="project-dialog"
+	aria-labelledby="project-settings-title"
+	data-testid="project-config-dialog"
+	onclose={onClose}
+>
+	<header
+		class="sticky top-0 z-10 flex items-start gap-3 border-b bg-card px-5 py-4"
+	>
+		<div class="min-w-0 flex-1">
+			<h2 id="project-settings-title" class="font-sans text-lg font-semibold">
+				{t('projects.settingsTitle')}
+			</h2>
+			<p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+				<button
+					type="button"
+					class="inline-flex min-w-0 cursor-pointer items-center gap-1 font-mono text-sm text-foreground underline-offset-4 hover:underline"
+					aria-label={t('projects.openRepo', { repo })}
+					onclick={() => openExternal('https://github.com/' + repo)}
+					data-testid="project-config-name"
+				>
+					<span class="break-all">{repo}</span>
+					<ExternalLink class="size-3.5 flex-none text-muted-foreground" aria-hidden="true" />
+				</button>
+			</p>
+		</div>
+		<Button
+			variant="ghost"
+			size="icon"
+			class="ml-auto flex-none"
+			aria-label={t('projects.settingsClose')}
+			onclick={close}
 		>
-			<ArrowLeft class="size-4" aria-hidden="true" />
-			{t('projects.configBack')}
-		</a>
+			<X class="size-4" aria-hidden="true" />
+		</Button>
+	</header>
 
+	<div class="px-5 py-4">
 		{#if loading}
 			<p
-				class="flex items-center gap-2 py-10 text-sm text-muted-foreground"
+				class="flex items-center gap-2 py-8 text-sm text-muted-foreground"
 				data-testid="project-config-loading"
 			>
 				<LoaderCircle class="size-4 animate-spin" aria-hidden="true" />
 				{t('projects.configLoading')}
 			</p>
 		{:else if missing}
-			<div
-				class="card flex flex-col items-start gap-3 px-6 py-10"
-				data-testid="project-config-missing"
-			>
-				<p class="text-sm text-muted-foreground">
-					{t('projects.configMissing', { repo: repo || '–' })}
-				</p>
-				<Button variant="outline" onclick={() => (location.href = '/projects')}>
-					<ArrowLeft class="size-4" aria-hidden="true" />
-					{t('projects.configBack')}
-				</Button>
-			</div>
+			<p class="py-6 text-sm text-muted-foreground" data-testid="project-config-missing">
+				{t('projects.configMissing', { repo: repo || '–' })}
+			</p>
 		{:else if draft}
 			<div data-testid="project-config-body">
-				<div class="mb-5 flex flex-wrap items-start gap-x-4 gap-y-2">
-					<div class="min-w-0 flex-1">
-						<h2 class="flex flex-wrap items-center gap-2 font-sans text-xl font-semibold">
-							<FolderGit class="size-5 flex-none text-muted-foreground" aria-hidden="true" />
-							<button
-								type="button"
-								class="inline-flex min-w-0 items-center gap-1.5 font-mono break-all underline-offset-4 hover:underline"
-								aria-label={t('projects.openRepo', { repo })}
-								onclick={() => openExternal('https://github.com/' + repo)}
-								data-testid="project-config-name"
-							>
-								{repo}
-								<ExternalLink class="size-4 flex-none text-muted-foreground" aria-hidden="true" />
-							</button>
-						</h2>
-						<p class="mt-1 text-sm text-muted-foreground">
-							{t('projects.configSubtitle', { repo })}
-						</p>
-					</div>
-					<p class="flex-none text-xs text-muted-foreground" data-testid="project-config-global">
-						{t('projects.configGlobal', {
-							value: globalAgent + (globalModel ? ' · ' + globalModel : '')
-						})}
-					</p>
-				</div>
+				<p class="mb-3 text-sm text-muted-foreground">
+					{t('projects.configSubtitle', { repo })}
+				</p>
+				<p
+					class="mb-3 text-xs text-muted-foreground"
+					data-testid="project-config-global"
+				>
+					{t('projects.configGlobal', {
+						value: globalAgent + (globalModel ? ' · ' + globalModel : '')
+					})}
+				</p>
 
 				{#if error}
 					<p
@@ -243,61 +262,65 @@
 					</p>
 				{/if}
 
-				<form class="flex flex-col gap-4" autocomplete="off" onsubmit={save} data-testid="project-config-form">
-					<div class="card flex flex-col gap-3 p-4">
-						<div class="flex flex-wrap gap-3">
-							<div class="flex min-w-[150px] flex-1 flex-col gap-1">
-								<span class="text-xs tracking-[0.04em] text-muted-foreground">
-									{t('settings.agent')}
-								</span>
-								<Select
-									options={agentOptions}
-									label={t('settings.agent')}
-									testid="project-config-agent"
-									bind:value={draft.agent}
-								/>
-							</div>
-							<label class="flex min-w-[150px] flex-1 flex-col gap-1">
-								<span class="text-xs tracking-[0.04em] text-muted-foreground">
-									{t('settings.model')}
-								</span>
-								<Input
-									list="project-config-models"
-									spellcheck="false"
-									placeholder={globalModel
-										? t('settings.repoFollowWith', { value: globalModel })
-										: t('settings.repoModelHint')}
-									data-testid="project-config-model"
-									bind:value={draft.model}
-								/>
-								<datalist id="project-config-models">
-									{#each models as model (model)}
-										<option value={model}></option>
-									{/each}
-								</datalist>
-							</label>
-							<div class="flex min-w-[140px] flex-1 flex-col gap-1">
-								<span class="text-xs tracking-[0.04em] text-muted-foreground">
-									{t('settings.language')}
-								</span>
-								<Select
-									options={languageOptions}
-									label={t('settings.language')}
-									testid="project-config-language"
-									bind:value={draft.language}
-								/>
-							</div>
+				<form
+					id="project-settings-form"
+					class="flex flex-col gap-3"
+					autocomplete="off"
+					onsubmit={save}
+					data-testid="project-config-form"
+				>
+					<div class="flex flex-wrap gap-3">
+						<div class="flex min-w-[150px] flex-1 flex-col gap-1">
+							<span class="text-xs tracking-[0.04em] text-muted-foreground">
+								{t('settings.agent')}
+							</span>
+							<Select
+								options={agentOptions}
+								label={t('settings.agent')}
+								testid="project-config-agent"
+								bind:value={draft.agent}
+							/>
+						</div>
+						<label class="flex min-w-[150px] flex-1 flex-col gap-1">
+							<span class="text-xs tracking-[0.04em] text-muted-foreground">
+								{t('settings.model')}
+							</span>
+							<Input
+								list="project-config-models"
+								spellcheck="false"
+								placeholder={globalModel
+									? t('settings.repoFollowWith', { value: globalModel })
+									: t('settings.repoModelHint')}
+								data-testid="project-config-model"
+								bind:value={draft.model}
+							/>
+							<datalist id="project-config-models">
+								{#each models as model (model)}
+									<option value={model}></option>
+								{/each}
+							</datalist>
+						</label>
+						<div class="flex min-w-[140px] flex-1 flex-col gap-1">
+							<span class="text-xs tracking-[0.04em] text-muted-foreground">
+								{t('settings.language')}
+							</span>
+							<Select
+								options={languageOptions}
+								label={t('settings.language')}
+								testid="project-config-language"
+								bind:value={draft.language}
+							/>
 						</div>
 					</div>
 
-					<div class="card flex flex-col gap-2 p-4" data-testid="project-config-release">
+					<div class="rounded-lg border p-3" data-testid="project-config-release">
 						<div class="flex flex-wrap items-baseline gap-2.5">
 							<span class="text-xs tracking-[0.04em] text-muted-foreground">
 								{t('settings.release')}
 							</span>
 							<small class="text-xs text-muted-foreground">{t('settings.releaseHint')}</small>
 						</div>
-						<div class="flex flex-wrap items-end gap-2.5">
+						<div class="mt-2 flex flex-wrap items-end gap-2.5">
 							<label class="flex items-center gap-1.5 pb-1 text-2xs text-muted-foreground">
 								<input
 									type="checkbox"
@@ -338,30 +361,59 @@
 							</label>
 						</div>
 					</div>
-
-					<div class="flex flex-wrap items-center gap-2">
-						<Button type="submit" variant="default" disabled={saving} data-testid="project-config-save">
-							<Save class="size-4" aria-hidden="true" />
-							{saving ? t('settings.saving') : t('settings.save')}
-						</Button>
-						<span
-							class={cn(
-								'text-xs text-muted-foreground',
-								notice && 'text-phase-done'
-							)}
-							role="status"
-							aria-live="polite"
-							data-testid="project-config-notice"
-						>
-							{notice}
-						</span>
-					</div>
 				</form>
 			</div>
 		{/if}
-	</main>
-</div>
+	</div>
 
-{#if dashboard.settingsOpen}
-	<SettingsPanel />
-{/if}
+	<footer
+		class="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t bg-card px-5 py-3"
+	>
+		{#if draft && !loading}
+			<Button
+				type="submit"
+				form="project-settings-form"
+				variant="default"
+				disabled={saving}
+				data-testid="project-config-save"
+			>
+				<Save class="size-4" aria-hidden="true" />
+				{saving ? t('settings.saving') : t('settings.save')}
+			</Button>
+		{/if}
+		<Button variant="outline" onclick={close}>{t('projects.close')}</Button>
+		<span
+			class={cn('ml-auto text-xs text-muted-foreground', notice && 'text-phase-done')}
+			role="status"
+			aria-live="polite"
+			data-testid="project-config-notice"
+		>
+			{notice}
+		</span>
+	</footer>
+</dialog>
+
+<style>
+	.project-dialog {
+		inline-size: min(760px, 94vw);
+		max-inline-size: none;
+		max-block-size: min(88dvh, 760px);
+		margin: auto;
+		padding: 0;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-lg);
+		background: var(--card);
+		color: var(--card-foreground);
+		box-shadow: var(--shadow-float);
+		/* The page behind a modal must not scroll when the dialog reaches its
+		   end; overscroll-behavior on the dialog and its backdrop traps it. */
+		overscroll-behavior: contain;
+	}
+
+	.project-dialog::backdrop {
+		background: oklch(0 0 0 / 0.5);
+		backdrop-filter: blur(2px);
+		overflow: hidden;
+		overscroll-behavior: contain;
+	}
+</style>

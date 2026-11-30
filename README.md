@@ -112,18 +112,17 @@ zero. The settings panel has three tabs (login, config, updates)
 that show one card at a time. The config tab edits the global defaults (agent,
 model, proxy, update mirror, board port), the updates tab shows the daemon's
 version, pid, identity, transport and config path, and per-project values stay
-out of the panel: each project has its own settings page. A separate
+out of the panel: each project has its own settings dialog. A separate
 **Projects** page (the 看板/项目 switch in the header, `/projects`) lists every
 watched repository instantly and checks the bot account's role in the
 background, adds or removes a project, and flags the repositories where the bot
 lacks Write (no PRs) or Admin (no webhook), with a direct link to the
 repository's collaborator settings. A project name opens the repository on
-GitHub, and its **Settings** entry opens `/projects/config?repo=owner/name`,
-which edits only that project: coding agent, model, language and its release
-schedule, each with a "follow global" choice that keeps the override out of the
-config file, plus a back link to the list. Add and remove keep the
-config file's existing shape, validate it like the settings save, and restart
-the daemon.
+GitHub, and its **Settings** button opens a dialog that edits only that
+project: coding agent, model, language and its release schedule, each with a
+"follow global" choice that keeps the override out of the config file. Add and
+remove keep the config file's existing shape, validate it like the settings
+save, and restart the daemon.
 The board is a
 SvelteKit app in `frontend/` (Tailwind + shadcn-svelte theme); release binaries
 embed its build output, and a source build needs
@@ -136,7 +135,7 @@ No terminal needed: download the desktop bundle from
 or `.app`, Linux tarball, Windows zip) and launch it. The window is the same
 dashboard, with a **Settings** panel for the global coding agent, model, proxy
 and the release mirror, a **Projects** page that adds and removes repositories
-and a settings page per project for its agent, model, language and release
+and a settings dialog per project for its agent, model, language and release
 schedule, plus a version card that
 checks and installs updates. Links open in your default browser, including from
 the desktop window. On first run it opens on the settings panel with the

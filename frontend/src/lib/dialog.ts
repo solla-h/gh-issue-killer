@@ -1,9 +1,11 @@
 // Native `<dialog closedby="any">` is Chromium-only. WebKit (the desktop shell)
 // still needs the outside-click fallback, so attach it only where the attribute
-// is missing. Test the pointer position rather than event.target: the dialog is
-// also the target for its own padding.
+// is missing and the dialog actually opted into light dismiss. Test the pointer
+// position rather than event.target: the dialog is also the target for its own
+// padding.
 export function lightDismiss(dialog: HTMLDialogElement): () => void {
 	if ('closedBy' in HTMLDialogElement.prototype) return () => {};
+	if (dialog.getAttribute('closedby') !== 'any') return () => {};
 
 	function outside(event: PointerEvent): boolean {
 		const rect = dialog.getBoundingClientRect();

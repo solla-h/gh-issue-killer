@@ -182,7 +182,7 @@ dependencies.
 | `assets/sponsor.png` | WeChat reward QR code shown at the end of `README.zh-CN.md` (not part of the build) |
 | `desktop/` | separate Go module: Wails 3 shell (`main.go`, `engine.go`, `engine_test.go`, `process_*.go`) and `build/` packaging (icon rendered from `frontend/static/logo.svg`, `.app`, DMG) |
 | `.agents/skills/modern-web-guidance/`, `skills-lock.json` | vendored GoogleChrome modern-web-guidance skill (SKILL.md + `guides/`) and its pinned commit, Apache-2.0 / CC-BY-4.0; search it before changing dashboard CSS, layout, tables, dialogs or theme handling |
-| `frontend/` | SvelteKit SPA for the dashboard: Tailwind v4 + shadcn-svelte tokens, zh/en strings, routes and `$lib` API/i18n/theme/layout modules (`dialog.ts` wraps native dialogs and the light-dismiss fallback, `repos.ts` normalises the watched-repo list, `project-config.ts` reads/writes one project's overrides, `components/ui/select.svelte` is the dependency-free listbox select); `routes/projects/+page.svelte` is the projects screen (add/remove plus the bot's role per repo) and `routes/projects/config/+page.svelte` edits one project; `npm run build` writes `cmd/issuekiller/web/dist` |
+| `frontend/` | SvelteKit SPA for the dashboard: Tailwind v4 + shadcn-svelte tokens, zh/en strings, routes and `$lib` API/i18n/theme/layout modules (`dialog.ts` wraps native dialogs and the light-dismiss fallback, `repos.ts` normalises the watched-repo list, `project-config.ts` reads/writes one project's overrides, `components/ui/select.svelte` is the dependency-free listbox select); `routes/projects/+page.svelte` is the projects screen (add/remove plus the bot's role per repo) and `components/project-settings-dialog.svelte` edits one project; `npm run build` writes `cmd/issuekiller/web/dist` |
 
 ## 5. State model and phases
 
@@ -756,8 +756,8 @@ decoder ignores them and a dashboard save drops them. Publishing creates the tag
 and the release in one call (`target_commitish` = default branch), so the token
 needs `contents: write`, which the push-capable bot token already has.
 
-The dashboard edits the same block per project, on `/projects/config?repo=…`:
-`/api/config` sends the
+The dashboard edits the same block per project, in the project settings dialog
+(`project-settings-dialog.svelte`): `/api/config` sends the
 one-day/09:00 defaults as `defaults.release` and the page renders one project's
 switch, the interval, the time and the `v` prefix switch; the PUT rejects
 `intervalDays` below 1 (or a non-integer), a `time` that is not `HH:MM` and a
@@ -779,7 +779,7 @@ and starts it again.
 
 ## 15. Web dashboard
 
-Loopback only. Routes: `/`, `/projects`, `/projects/config`,
+Loopback only. Routes: `/`, `/projects`,
 `/api/state`, `/api/issue`, `/api/logs`,
 `/api/action` (approve/cancel), `/api/open-url` (open a dashboard link in the
 system browser), `/api/auth` (login status), `/api/auth/device` (POST starts
@@ -898,8 +898,8 @@ alone.
 
 The repositories no longer live in the settings dialog: it edits global keys
 only (agent, model, proxy, `webPort`, `selfUpdate`, `updateProxy`, `followMaster`)
-and passes the document's `repos` through untouched. Per-project options are on
-the project page below.
+and passes the document's `repos` through untouched. Per-project options are in
+the project dialog below.
 
 The projects page (`/projects`, the board/projects switch in the masthead) is the dedicated place to
 add or remove a repository and to see whether the bot account can actually work
@@ -921,23 +921,26 @@ Both POST as `{action, repo}` and share `writeConfigDocument` with the settings
 save. Because the listener goes away for the restart, the page retries
 `/api/projects` until the new process answers instead of showing a daemon-down
 error. Every row links its name to `https://github.com/<repo>` through
-`openExternal` and carries a **Settings** entry into the project page.
+`openExternal` and carries a **Settings** button that opens the project dialog.
 
-The project page (`/projects/config?repo=owner/name`) edits one project's
-overrides, outside the settings dialog: coding agent, model and language (each
-with a "follow global" choice that deletes the key) plus its scheduled release
-(`enabled`, `intervalDays`, `time`, a native `<input type="time">`, the `v`
-prefix switch). The query parameter carries the name because it contains a
-slash; an unknown repo shows a link back to the list. The header repeats the
-global agent and model so "follow global" is concrete. Saving goes through the
-same `PUT /api/config` as the settings dialog and retries `/api/config` until
-the restarted process answers, then re-seeds the form from the new file. The
-read/write helpers in `$lib/project-config.ts` touch only this repo's keys,
-delete the ones left on "follow global", drop an all-default release block,
-preserve every other override and unknown key, and keep the `repos` shape
-(array, array of objects or keyed object) — a plain name list only grows into
-objects when this project writes an override. The helpers are covered by
-`$lib/project-config.test.ts` under `npm run test`.
+The project settings dialog (`project-settings-dialog.svelte`) edits one
+project's overrides, outside the global settings dialog: coding agent, model
+and language (each with a "follow global" choice that deletes the key) plus its
+scheduled release (`enabled`, `intervalDays`, `time`, a native
+`<input type="time">`, the `v` prefix switch). It is mounted per open with the
+repo name as a prop, so switching projects never reuses a stale draft; an
+unknown repo (removed while the page was open) shows a plain message instead of
+the form. The header repeats the global agent and model so "follow global" is
+concrete, and the same repo name opens the repository on GitHub. Saving goes
+through the same `PUT /api/config` as the settings dialog and retries
+`/api/config` until the restarted process answers, then re-seeds the form and
+asks the projects page to reload its list. The read/write helpers in
+`$lib/project-config.ts` touch only this repo's keys, delete the ones left on
+"follow global", drop an all-default release block, preserve every other
+override and unknown key, and keep the `repos` shape (array, array of objects or
+keyed object) — a plain name list only grows into objects when this project
+writes an override. The helpers are covered by `$lib/project-config.test.ts`
+under `npm run test`.
 
 The config tab holds the global defaults and system knobs: coding agent (the
 same select, populated from `/api/detect`, keeping a configured agent that is

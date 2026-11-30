@@ -171,8 +171,8 @@
 		}
 	}
 
-	// The panel owns the global keys only: per-repo overrides are edited on
-	// /projects/config, so the document's `repos` is passed through untouched.
+	// The panel owns the global keys only: per-repo overrides are edited in the
+	// project dialog, so the document's `repos` is passed through untouched.
 	async function saveSettings(event: SubmitEvent): Promise<void> {
 		event.preventDefault();
 		const doc = JSON.parse(JSON.stringify(configDoc || {})) as Record<string, unknown>;

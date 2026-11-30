@@ -1,6 +1,6 @@
 // One project's overrides live in config.repos, whichever of the three shapes
 // that list uses. These helpers read and write a single project so the project
-// page can edit it without the global settings form: a field left on "follow
+// dialog can edit it without the global settings form: a field left on "follow
 // global" is deleted, an all-default release block is dropped, and every other
 // project (and unknown key) survives the round trip.
 

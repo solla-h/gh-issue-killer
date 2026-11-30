@@ -31,7 +31,7 @@ const sizes: Record<Size, string> = {
 
 <button
 	class={cn(
-		'inline-flex items-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50',
+		'inline-flex cursor-pointer items-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50',
 		variants[variant],
 		sizes[size],
 		className
