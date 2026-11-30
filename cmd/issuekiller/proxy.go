@@ -22,6 +22,29 @@ type Proxy struct {
 	Pass   string
 }
 
+func redactProxyURL(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "invalid-proxy (redacted)"
+	}
+	if parsed.User == nil {
+		return raw
+	}
+	_, hasPassword := parsed.User.Password()
+	if !hasPassword {
+		return raw
+	}
+	parsed.User = url.User(parsed.User.Username())
+	redacted := parsed.String()
+	if at := strings.LastIndexByte(redacted, '@'); at >= 0 {
+		return redacted[:at] + ":***" + redacted[at:]
+	}
+	return "invalid-proxy (redacted)"
+}
+
 func parseProxy(raw string) (*Proxy, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -30,7 +53,7 @@ func parseProxy(raw string) (*Proxy, error) {
 	raw = strings.Replace(raw, ":/x", "://", 1)
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("invalid proxy %q: %w", raw, err)
+		return nil, fmt.Errorf("invalid proxy (redacted)")
 	}
 	scheme := strings.ToLower(parsed.Scheme)
 	switch scheme {
@@ -39,11 +62,11 @@ func parseProxy(raw string) (*Proxy, error) {
 		return nil, fmt.Errorf("unsupported proxy protocol: %s", scheme)
 	}
 	if parsed.Hostname() == "" {
-		return nil, fmt.Errorf("proxy must include a host: %s", raw)
+		return nil, fmt.Errorf("proxy must include a host: %s", redactProxyURL(raw))
 	}
 	port := parsed.Port()
 	if port == "" {
-		return nil, fmt.Errorf("proxy must include a port: %s", raw)
+		return nil, fmt.Errorf("proxy must include a port: %s", redactProxyURL(raw))
 	}
 	password, _ := parsed.User.Password()
 	return &Proxy{

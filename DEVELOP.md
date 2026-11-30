@@ -100,7 +100,8 @@ Only the daemon writes `state.json`; the web UI and CLIs read it. Treat
    process-group tricks on Windows, and an exit code 75 (`exitRestart`) when a
    config save or an update asks for a restart. `-web-port` overrides
    `config.webPort` for that run.
-2. `ensureDirs`, logger, `loadConfig`, `parseProxy`.
+2. `ensureDirs`, logger, `loadConfig`, `parseProxy`. The startup log and
+   proxy prompts redact proxy passwords before displaying the URL.
 3. `acquireLock` on `daemon.lock` — one daemon per machine, desktop engine
    included.
 4. `NewGH`: resolves the credential in `GH_AGENT_TOKEN` → `~/.issuekiller/token`

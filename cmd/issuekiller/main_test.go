@@ -44,6 +44,56 @@ func TestParseProxy(t *testing.T) {
 	}
 }
 
+func TestRedactProxyURL(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{
+			name: "http password",
+			raw:  "http://user:FakePass123@host:3128",
+			want: "http://user:***@host:3128",
+		},
+		{
+			name: "socks password",
+			raw:  "socks5h://user:FakePass123@host:1080",
+			want: "socks5h://user:***@host:1080",
+		},
+		{
+			name: "username without password",
+			raw:  "http://user@host:3128",
+			want: "http://user@host:3128",
+		},
+		{
+			name: "no userinfo",
+			raw:  "http://host:3128",
+			want: "http://host:3128",
+		},
+		{
+			name: "empty",
+			raw:  "",
+			want: "",
+		},
+		{
+			name: "invalid URL with password",
+			raw:  "http://user:FakePass123@[example.invalid",
+			want: "invalid-proxy (redacted)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := redactProxyURL(tt.raw)
+			if got != tt.want {
+				t.Fatalf("redactProxyURL(%q) = %q, want %q", tt.raw, got, tt.want)
+			}
+			if strings.Contains(got, "FakePass123") {
+				t.Fatalf("redacted URL contains password: %q", got)
+			}
+		})
+	}
+}
+
 func TestGitProxyEntries(t *testing.T) {
 	proxy, _ := parseProxy("socks5h://127.0.0.1:10808")
 	entries := gitProxyEntries(proxy)
